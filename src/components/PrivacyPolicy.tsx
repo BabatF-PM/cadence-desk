@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { ShieldCheck, X, Lock, Mail, Server, Cpu } from "lucide-react";
+import { ShieldCheck, X, Lock, Mail, Server, Cpu, KeyRound } from "lucide-react";
 import { ContactUsWidget } from "./ContactUsWidget";
 
 interface PrivacyPolicyProps {
@@ -37,7 +37,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
       const auditRecord = {
         accepted: true,
         appName: "Cadence Desk",
-        policyVersion: "v1.0-2026",
+        policyVersion: "v1.1-2026",
         acceptedAt: new Date().toISOString(),
         userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
         clientLocale: typeof navigator !== "undefined" ? navigator.language : "en-US"
@@ -72,7 +72,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
               Privacy Policy
             </h2>
             <p className="text-[10px] text-slate-400 font-mono">
-              Effective Date: August 11, 2026
+              Effective Date: August 25, 2026
             </p>
           </div>
         </div>
@@ -95,7 +95,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
           <div>
             <h3 className="font-bold text-xs text-indigo-900">Zero-Cloud, Privacy-First Architecture</h3>
             <p className="text-[11px] text-indigo-800/90 mt-0.5">
-              At Cadence Desk ("we," "our," or "us"), we prioritize the privacy and security of your data. All core meeting analysis, transcript processing, and schedule generation occur locally within your browser's volatile memory (RAM).
+              At Cadence Desk (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;), we prioritize the privacy and security of your data. All meeting transcript processing, action item mapping, and schedule optimization occur client-side within your browser&apos;s volatile memory (RAM).
             </p>
           </div>
         </div>
@@ -107,17 +107,17 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
             1. Information We Process & Local Storage
           </h3>
           <p className="text-slate-600">
-            Because Cadence Desk operates client-side, we do not maintain a central database or cloud server to store your meeting content.
+            Because Cadence Desk operates client-side, we do not maintain a centralized database or cloud server to store your private meeting transcripts or personal documents.
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-slate-600">
             <li>
-              <strong className="text-slate-800">Transcripts & Meeting Content:</strong> Raw transcripts, attendee names, extracted action items, and draft recaps exist strictly in your browser's volatile memory (RAM) during your active session.
+              <strong className="text-slate-800">Transcripts & Meeting Content:</strong> Raw transcripts, attendee details, action items, and draft recaps exist strictly in your browser&apos;s volatile memory (RAM) during your active session.
             </li>
             <li>
-              <strong className="text-slate-800">Local Browser Storage (localStorage):</strong> If you connect outbound email options (such as Google OAuth or Universal SMTP) or accept legal terms, relevant authorization keys (e.g., <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono">google_oauth_token</code> or encrypted SMTP settings) and on-device consent logs (<code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono">cadence_legal_consent_audit</code>) are stored strictly within your browser's local storage.
+              <strong className="text-slate-800">Local Browser Storage (localStorage):</strong> OAuth access tokens (e.g., <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono">google_oauth_token</code>) and on-device consent audit logs are stored strictly on your local browser.
             </li>
             <li>
-              <strong className="text-slate-800">Transient Session Lifecycle:</strong> Refreshing the page, closing the tab, or clicking "Reset Workspace" or "Finish & Clear Session" permanently wipes all transcript and session data from your device's memory.
+              <strong className="text-slate-800">Transient Session Lifecycle:</strong> Refreshing the browser, closing the tab, or clicking &quot;Reset Workspace&quot; permanently wipes all transcript and session data from device memory.
             </li>
           </ul>
         </section>
@@ -126,20 +126,20 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
         <section className="space-y-2 border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Cpu className="w-4 h-4 text-indigo-600" />
-            2. Use of Artificial Intelligence & Machine Learning
+            2. Use of Artificial Intelligence & Limited Use Policy
           </h3>
           <p className="text-slate-600">
-            Cadence Desk utilizes advanced artificial intelligence (AI) models (such as Google Gemini API) to perform transcript summarization, action-item extraction, timezone optimization, and email draft compilation.
+            Cadence Desk integrates with enterprise AI inference endpoints (such as Google Cloud Vertex AI / Gemini API) to perform transcript summarization and task extraction.
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-slate-600">
             <li>
-              <strong className="text-slate-800">Encrypted, Zero-Retention API Processing:</strong> Transcripts are passed to third-party AI processing infrastructure via encrypted HTTPS/TLS connections solely to execute your real-time requests. Payload data is purged from volatile processing memory immediately after inference completes.
+              <strong className="text-slate-800">Zero Data Retention (ZDR):</strong> Transcripts and meeting payloads sent for AI inference are processed strictly in volatile memory during real-time generation and are immediately discarded.
             </li>
             <li>
-              <strong className="text-slate-800">NO AI Model Training:</strong> Your meeting transcripts, extracted tasks, attendee details, and generated email drafts are NEVER used, logged, stored, or processed by us or our third-party AI providers to train, retrain, fine-tune, or improve public or commercial AI/ML models.
+              <strong className="text-slate-800">NO Foundation Model Training:</strong> Under our commercial API terms and the Google Workspace API User Data Policy, Google Workspace user data (including files, calendar entries, and email data) is <strong className="text-indigo-900">NEVER used, transferred, or sold</strong> to create, train, fine-tune, or improve generalized or foundational machine learning and artificial intelligence models.
             </li>
             <li>
-              <strong className="text-slate-800">Probabilistic Outputs & Mandatory Review:</strong> AI-generated outputs are probabilistic in nature. Users are required to review, verify, and edit all AI-generated content prior to sending or scheduling dispatches.
+              <strong className="text-slate-800">Mandatory Human Review:</strong> AI outputs are probabilistic. Users must review, verify, and edit all AI-generated recaps before dispatching emails or scheduling meetings.
             </li>
           </ul>
         </section>
@@ -148,31 +148,53 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
         <section className="space-y-2 border-b border-slate-100 pb-4">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Mail className="w-4 h-4 text-indigo-600" />
-            3. Google API Services & Limited Use Disclosure
+            3. Google Workspace API Services & Scopes
           </h3>
           <p className="text-slate-600">
-            Cadence Desk integrates with Google OAuth to enable users to dispatch meeting recaps directly from their own Gmail outbox.
+            Cadence Desk requests only the minimum necessary Google API scopes to provide core productivity features:
           </p>
-          <ul className="list-disc pl-5 space-y-1.5 text-slate-600">
+          <ul className="list-disc pl-5 space-y-2 text-slate-600">
             <li>
-              <strong className="text-slate-800">OAuth Permission Request:</strong> Cadence Desk requests access to the restricted Google API scope: <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-indigo-700">https://www.googleapis.com/auth/gmail.send</code>.
+              <strong className="text-slate-800">Google Drive (<code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-indigo-700">.../auth/drive.file</code>):</strong> Used solely with the native Google Picker UI to allow users to selectively import specific Google Docs, .docx files, or .txt transcripts into their local workspace. No general Drive file browsing or background storage access occurs.
             </li>
             <li>
-              <strong className="text-slate-800">How We Use Google Data:</strong> This permission is used exclusively to transmit user-approved meeting recaps and follow-up emails directly from your browser to your designated meeting recipients.
+              <strong className="text-slate-800">Google Calendar (<code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-indigo-700">.../auth/calendar.events.readonly</code> & <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-indigo-700">.../auth/calendar.events.freebusy</code>):</strong> Used strictly to check attendee free/busy availability and detect calendar scheduling conflicts during meeting setup.
             </li>
             <li>
-              <strong className="text-slate-800">Google API Limited Use Compliance:</strong> Cadence Desk’s use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.
+              <strong className="text-slate-800">Gmail (<code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-indigo-700">.../auth/gmail.send</code>):</strong> Used exclusively to transmit user-approved meeting recaps and action item follow-ups directly from the user&apos;s own Gmail account. We do not read, index, or store incoming Gmail inbox messages.
             </li>
             <li>
-              <strong className="text-slate-800">No Server Storage or Ad Targeting:</strong> We do not read or store your existing Gmail inbox. Google credentials and user data are never transferred to external servers, sold to third parties, shared with advertisers, or utilized to train AI models.
+              <strong className="text-slate-800">Google API Limited Use Compliance:</strong> Cadence Desk&apos;s use and transfer to any other app of information received from Google APIs adheres to the <a href="https://developers.google.com/workspace/terms/user-data-policy" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline font-medium hover:text-indigo-800">Google Workspace API User Data and Developer Policy</a>, including the Limited Use requirements.
             </li>
           </ul>
         </section>
 
         {/* Section 4 */}
+        <section className="space-y-2 border-b border-slate-100 pb-4">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-indigo-600" />
+            4. Data Protection & Security Mechanisms for Sensitive Data
+          </h3>
+          <p className="text-slate-600">
+            We employ rigorous administrative, technical, and physical safeguards to protect your sensitive information:
+          </p>
+          <ul className="list-disc pl-5 space-y-1.5 text-slate-600">
+            <li>
+              <strong className="text-slate-800">Encryption in Transit:</strong> All communication between your client browser, Google APIs, and AI inference endpoints is strictly enforced over TLS 1.3 / HTTPS encrypted tunnels.
+            </li>
+            <li>
+              <strong className="text-slate-800">Data at Rest & Token Protection:</strong> Cadence Desk operates a zero-cloud architecture. Transient cached session data and local OAuth credentials stored on client devices utilize platform-level encryption (including standard AES-256 device encryption where supported by your operating system) and are never persisted to secondary servers or external databases.
+            </li>
+            <li>
+              <strong className="text-slate-800">Access Control & Principle of Least Privilege:</strong> API operations are executed strictly per user action. We do not sell user data, nor do we share information with data brokers or advertising platforms.
+            </li>
+          </ul>
+        </section>
+
+        {/* Section 5 */}
         <ContactUsWidget
-          sectionTitle="4. Contact Us"
-          description="For support, questions, or policy inquiries, reach out to us:"
+          sectionTitle="5. Contact Us"
+          description="For support, data inquiries, or privacy compliance questions, reach out to us:"
         />
       </div>
 

@@ -6,14 +6,17 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
-provider.addScope("https://www.googleapis.com/auth/drive.readonly");
-provider.addScope("https://www.googleapis.com/auth/gmail.send");
-provider.addScope("https://www.googleapis.com/auth/userinfo.email");
-provider.addScope("https://www.googleapis.com/auth/calendar.readonly");
 
-// Force Google OAuth to show the consent screen and grant the new gmail.send scope
+// Scopes matching your Google Cloud Console Data Access page exactly
+provider.addScope("https://www.googleapis.com/auth/userinfo.email");
+provider.addScope("https://www.googleapis.com/auth/drive.file");
+provider.addScope("https://www.googleapis.com/auth/gmail.send");
+provider.addScope("https://www.googleapis.com/auth/calendar.events.readonly");
+provider.addScope("https://www.googleapis.com/auth/calendar.events.freebusy");
+
+// Force Google OAuth to show account selection and permissions consent
 provider.setCustomParameters({
-  prompt: 'consent',
+  prompt: 'consent select_account',
   access_type: 'offline'
 });
 
@@ -30,7 +33,6 @@ export const initAuth = (
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        // Clear token cache if not actively signing in and no token exists
         cachedAccessToken = null;
         if (onAuthFailure) onAuthFailure();
       }

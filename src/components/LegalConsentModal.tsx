@@ -76,7 +76,10 @@ export const LegalConsentModal: React.FC<LegalConsentModalProps> = ({
                 <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-semibold text-slate-900 text-xs">Welcome to Cadence Desk</h3>
-                  <p className="text-[11.5px] text-slate-600 mt-0.5">
+                  <p className="text-[11.5px] text-slate-600 mt-1 leading-relaxed">
+                    <strong>Cadence Desk</strong> is an AI-powered meeting intelligence and timezone coordination engine. It imports meeting transcripts from Google Drive to extract action items, analyzes participant schedules via Google Calendar to compute cross-timezone availability, and dispatches follow-up recaps directly via Gmail.
+                  </p>
+                  <p className="text-[10.5px] text-slate-400 mt-1.5">
                     Before entering the workspace, please review and accept our Terms of Service and Privacy Policy.
                   </p>
                 </div>

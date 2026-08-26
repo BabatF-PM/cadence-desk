@@ -1,0 +1,19 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": [
+    "api",
+    "src"
+  ],
+  "entryPointStrategy": "expand",
+  "out": "docs",
+  "name": "Cadence Desk Technical Documentation",
+  "exclude": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.vercel/**",
+    "**/.firebase/**",
+    "**/*.test.ts"
+  ],
+  "excludePrivate": true,
+  "excludeProtected": false
+}

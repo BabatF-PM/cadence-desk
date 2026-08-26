@@ -64,6 +64,7 @@ import { TermsOfService } from "./components/TermsOfService";
 import { LegalConsentModal } from "./components/LegalConsentModal";
 import { initAuth, googleSignIn, logout as googleSignOut } from "./lib/firebaseAuth";
 import { queryFreeBusyForAttendees } from "./lib/googleCalendar";
+import { loadGooglePickerApi, openGooglePicker } from "./services/googleDriveService";
 import { validateRecipientEmail, validateRecipientsList, isPlaceholderDomain, isValidEmailSyntax } from "./services/gmailService";
 
 import {
@@ -1569,8 +1570,7 @@ export default function App() {
     }
   };
 
-  const handleOpenDriveImport = async () => {
-    setIsDriveModalOpen(true);
+const handleOpenDriveImport = async () => {
     let currentToken = driveAccessToken;
     if (!currentToken) {
       const isAppLoggedIn = !!currentUserEmail && currentUserEmail !== "unassigned";
@@ -1608,8 +1608,27 @@ export default function App() {
         return;
       }
     }
+
+    // Launch Google Picker instead of the empty modal / fetchDriveFiles
     if (currentToken) {
-      fetchDriveFiles(currentToken);
+      try {
+        await loadGooglePickerApi();
+        const googleApiKey =
+          (import.meta as any)?.env?.VITE_GOOGLE_API_KEY ||
+          (process.env as any)?.VITE_GOOGLE_API_KEY ||
+          "";
+
+        openGooglePicker(currentToken, googleApiKey, (content: string, fileName: string) => {
+          setTranscript(content);
+          setAgentLogs((prev) => [
+            ...prev,
+            `[Google Drive] ✅ Successfully imported transcript: ${fileName}`,
+          ]);
+        });
+      } catch (pickerErr) {
+        console.error("Picker error:", pickerErr);
+        setDriveError("Failed to open Google File Picker. Please try again.");
+      }
     }
   };
 
@@ -3529,7 +3548,6 @@ ${followUpStr}
                 <span>File</span>
                 <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isSaveRestoreMenuOpen ? "rotate-180" : ""}`} />
               </button>
-
               <AnimatePresence>
                 {isSaveRestoreMenuOpen && (
                   <>
@@ -3697,7 +3715,18 @@ ${followUpStr}
             </span>
           </div>
         </header>
-
+        {/* Google Verification Compliance & App Purpose Banner */}
+        <div className="bg-slate-50 border-b border-slate-200 px-6 py-2.5 text-xs text-slate-600 flex flex-col md:flex-row items-center justify-between gap-3 shrink-0">
+          <p className="leading-relaxed">
+            <strong className="font-semibold text-slate-800">Cadence Desk</strong> is an AI-powered meeting intelligence and timezone coordination engine. It imports transcripts from Google Drive, analyzes participant schedules via Google Calendar to compute cross-timezone availability, and dispatches follow-ups via Gmail.
+          </p>
+          <div className="flex items-center gap-3 shrink-0 text-slate-500 font-medium text-[11px]">
+            <a href="/privacy" target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Privacy Policy</a>
+            <span>•</span>
+            <a href="/terms" target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Terms of Service</a>
+          </div>
+        </div>
+        
         {/* Main Content Body Container */}
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

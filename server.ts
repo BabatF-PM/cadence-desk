@@ -568,195 +568,87 @@ app.post("/api/recap", async (req, res) => {
       return res.status(400).json({ error: "Transcript is required and must be a string." });
     }
 
-    let ai = null;
-    try {
-      ai = getGeminiClient();
-    } catch (keyErr) {
-      console.warn("[Recap API] GEMINI_API_KEY missing or invalid, using high-fidelity local semantic parser fallback:", keyErr);
+    const rawKey = process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY || "";
+    const apiKey = rawKey.replace(/["';\r\n]/g, "").trim();
+
+    if (!apiKey) {
+      console.warn("[Recap API] GEMINI_API_KEY missing, using local semantic fallback.");
       const fallbackData = generateLocalFallbackRecap(transcript, attendees || [], meetingTitle, granularity);
       return res.json(fallbackData);
     }
 
-    const attendeeListString = Array.isArray(attendees)
-      ? attendees.map((a: any) => `${a.name} (${a.timezone || "UTC"})`).join(", ")
-      : "Not provided";
+    const attendeeListString = Array.isArray(attendees) && attendees.length > 0
+      ? attendees.map((a: any) => `${a.name} (${a.email || ""})`).join(", ")
+      : "Extract from document/transcript";
 
-    let granularityInstructions = "";
-    if (granularity === "detailed" || granularity === "exhaustive") {
-      granularityInstructions = `
-OUTPUT GRANULARITY STYLE: In-Depth Exhaustive.
-- Provide a highly comprehensive, detailed, and complete recap.
-- Executive Summary must be highly comprehensive (3-4 detailed sentences) capturing nuances, max 400 characters.
-- Key Topics: up to 5 items.
-- Action Items: up to 5 items. Keep tasks and next steps clear but concise.
-- Ensure the total size of the final compiled email remains reasonable.
-`;
-    } else if (granularity === "high_priority" || granularity === "high-priority") {
-      granularityInstructions = `
-OUTPUT GRANULARITY STYLE: High Priority Only (Strictly Concise).
-- Focus strictly on critical blockers, high-impact decisions, and urgent updates.
-- Executive Summary: 1-2 short sentences (max 180 characters).
-- Key Topics: max 2 key topics.
-- Action Items: max 2 high-priority items.
-- Suggested Agenda: max 2 items.
-`;
-    } else {
-      granularityInstructions = `
-OUTPUT GRANULARITY STYLE: Standard Balanced Distillation (Strictly Concise).
-- Executive Summary: 2 concise sentences (max 250 characters).
-- Key Topics: max 3 core topics.
-- Action Items: max 3 clear action items.
-- Suggested Agenda: max 2 items.
-`;
+    const prompt = `You are an expert executive meeting assistant.
+Analyze this meeting transcript, raw notes, or markdown minutes. Regardless of structure (conversational dialogue, markdown tables, or loose bullet points), extract and synthesize the key intelligence.
+
+Meeting Title Reference: "${meetingTitle || 'Meeting'}"
+Known Attendees: ${attendeeListString}
+
+Respond ONLY with valid JSON strictly conforming to this schema:
+{
+  "suggestedTitle": "Concise, descriptive meeting title",
+  "summary": "Clear 2-3 sentence executive summary of key decisions without verbatim raw quotes.",
+  "keyTopics": ["Core Topic 1", "Core Topic 2", "Core Topic 3"],
+  "actionItems": [
+    {
+      "task": "Concrete actionable deliverable description",
+      "assignee": "Full name of person responsible (or 'Team')",
+      "deadline": "Clear due date or timeframe",
+      "nextSteps": "1 concise immediate operational next step"
     }
+  ],
+  "suggestedAgenda": ["Follow-up Agenda Item 1", "Follow-up Agenda Item 2"],
+  "detectedDuration": 30,
+  "inferredTargetDate": "${new Date().toISOString().split("T")[0]}"
+}
 
-    const prompt = `
-Analyze the following meeting transcript and extract structured information.
-Meeting Title (Reference): ${meetingTitle || "Untitled Meeting"}
-Attendees List: ${attendeeListString}
+Document Content:
+${transcript}`;
 
-${granularityInstructions}
+    // Target the active Gemini 3.6 Flash endpoint directly
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${apiKey}`;
 
-CRITICAL COMPACTNESS CONSTRAINT:
-To ensure the email recap can be dispatched successfully via standard mailto links (which have a strict 2,000 character URL length limit), you MUST keep your generated outputs extremely tight, dense, and compact. 
-Specifically:
-- 'summary' MUST be at most 250 characters.
-- 'keyTopics' array must have at most 3 items, each item being a short phrase under 50 characters.
-- 'actionItems' array must have at most 3 items. For each item, keep 'task' under 60 characters, and 'nextSteps' under 70 characters.
-- 'suggestedAgenda' array must have at most 2 items, under 50 characters each.
-- 'detectedDuration': integer in minutes (e.g. 30, 45, 60, 90). Default to 30 if unspecified or unclear.
-- 'inferredTargetDate': ISO date string in YYYY-MM-DD format for the follow-up meeting target date, inferred from relative terms in transcript (e.g. "next week", "this Thursday", "tomorrow", "next Monday"). Current anchor date for relative calculation is ${new Date().toISOString().split("T")[0]}.
-
-This guarantees the compiled Markdown email recap naturally remains under 1,600 characters, fitting safely within the 2,000-character mailto limit.
-
-Transcript:
-"""
-${transcript}
-"""
-
-Please distill this transcript and provide:
-1. A descriptive, high-quality, professional email subject line/meeting title.
-2. A clear, high-level general executive summary.
-3. The key topics discussed (bullet points).
-4. A list of Action Items. Each action item must specify:
-   - The concrete task.
-   - The assignee (exactly match one of the provided attendees if possible, or "Unassigned" or "All").
-   - Any implied deadline or timeline.
-   - Any concrete immediate next steps (1 sentence) to execute this task.
-5. A suggested follow-up meeting agenda (2-3 items).
-6. Automatically detected meeting/follow-up duration in minutes (detectedDuration).
-7. Inferred follow-up target date in YYYY-MM-DD format (inferredTargetDate).
-
-Ensure all assignees correspond to real people mentioned in the attendee list or transcript.
-`;
-
-    const recapSchema = {
-      type: Type.OBJECT,
-      required: ["suggestedTitle", "summary", "keyTopics", "actionItems", "suggestedAgenda", "detectedDuration", "inferredTargetDate"],
-      properties: {
-        suggestedTitle: {
-          type: Type.STRING,
-          description: "A concise, professional email subject line or follow-up meeting title.",
-        },
-        summary: {
-          type: Type.STRING,
-          description: "A high-level executive summary of what was accomplished during the meeting.",
-        },
-        keyTopics: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-          description: "A list of the core topics or themes discussed.",
-        },
-        actionItems: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            required: ["task", "assignee", "nextSteps"],
-            properties: {
-              task: { type: Type.STRING, description: "The specific, actionable task description." },
-              assignee: { type: Type.STRING, description: "The name of the attendee responsible for this task." },
-              deadline: { type: Type.STRING, description: "The inferred timeline or deadline, or 'Not specified'." },
-              nextSteps: { type: Type.STRING, description: "A highly actionable, specific immediate next step to jumpstart the task." },
-            },
-          },
-          description: "List of extracted action items with clear ownership.",
-        },
-        suggestedAgenda: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-          description: "Suggested discussion points for the upcoming follow-up meeting.",
-        },
-        detectedDuration: {
-          type: Type.INTEGER,
-          description: "Detected or inferred duration in minutes for the follow-up meeting (e.g., 30, 45, 60, 90). Default to 30 if unspecified.",
-        },
-        inferredTargetDate: {
-          type: Type.STRING,
-          description: "Inferred follow-up target date in YYYY-MM-DD format based on relative terms in transcript.",
-        },
-      },
-    };
-
-    const modelsToTry = [
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-2.0-flash-lite"
-    ];
-    let response = null;
-    let lastError = null;
-
-    for (const model of modelsToTry) {
-      try {
-        console.log(`Attempting recap with model: ${model}`);
-        response = await ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: recapSchema,
-          },
-        });
-        if (response && response.text) {
-          console.log(`Successfully generated recap using model: ${model}`);
-          break;
+    const apiRes = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.1
         }
-      } catch (err: any) {
-        const errType = err?.status === "RESOURCE_EXHAUSTED" || String(err?.message || "").includes("429") ? "Quota/Rate Limit" : "Service Busy/Unavailable";
-        console.log(`[Recap API] Model ${model} (${errType}) -> trying next model or fallback.`);
-        lastError = err;
+      })
+    });
+
+    if (apiRes.ok) {
+      const data: any = await apiRes.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (rawText) {
+        const cleanJson = rawText.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
+        const parsedData = JSON.parse(cleanJson);
+        return res.json(parsedData);
       }
+    } else {
+      const errData = await apiRes.json().catch(() => ({}));
+      console.error("[Recap API] Gemini Remote Error:", apiRes.status, errData);
     }
 
-    let parsedData;
-    if (!response || !response.text) {
-      console.log("[Recap API] Utilizing high-fidelity local semantic parser fallback.");
-      parsedData = generateLocalFallbackRecap(transcript, attendees || [], meetingTitle, granularity);
-    } else {
-      try {
-        const text = response.text;
-        parsedData = JSON.parse(text.trim());
-      } catch (parseErr) {
-        console.log("[Recap API] JSON parse fallback to local semantic parser.");
-        parsedData = generateLocalFallbackRecap(transcript, attendees || [], meetingTitle, granularity);
-      }
-    }
-    return res.json(parsedData);
+    // Fallback if the remote call fails
+    const fallbackData = generateLocalFallbackRecap(transcript, attendees || [], meetingTitle, granularity);
+    return res.json(fallbackData);
+
   } catch (error: any) {
-    console.log("[Recap API] Local semantic parser active fallback.");
-    try {
-      const fallbackData = generateLocalFallbackRecap(
-        req.body?.transcript || "", 
-        req.body?.attendees || [], 
-        req.body?.meetingTitle,
-        req.body?.granularity
-      );
-      return res.json(fallbackData);
-    } catch (fallbackError: any) {
-      console.error("Fallback generator also failed:", fallbackError);
-      return res.status(500).json({
-        error: error.message || "An unexpected error occurred while analyzing the transcript.",
-      });
-    }
+    console.error("[Recap API] Route error, running fallback:", error);
+    const fallbackData = generateLocalFallbackRecap(
+      req.body?.transcript || "", 
+      req.body?.attendees || [], 
+      req.body?.meetingTitle, 
+      req.body?.granularity
+    );
+    return res.json(fallbackData);
   }
 });
 
