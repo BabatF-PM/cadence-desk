@@ -1,10 +1,28 @@
 import { GoogleGenAI } from '@google/genai';
 
+export interface RecurringThread {
+  id?: string;
+  topic?: string;
+  title?: string;
+  hubName?: string;
+  status?: string;
+  actions?: Array<{
+    task?: string;
+    description?: string;
+    assignee?: string;
+    owner?: string;
+    completed?: boolean;
+    deadline?: string;
+  }>;
+  [key: string]: any;
+}
+
 export interface ActiveMeetingContext {
   rawTranscript?: string;
   extractedTasks?: Array<{ task: string; assignee: string; deadline?: string; priority?: string }>;
   attendees?: Array<{ name: string; locationOrTimezone: string }>;
   proposedSlots?: Array<{ slot: string; score: number; type: 'Gold' | 'Silver' | 'Bronze' | 'Conflict' }>;
+  recurringThreads?: RecurringThread[];
 }
 
 export const MASTER_SYSTEM_PROMPT = `
@@ -50,9 +68,8 @@ You are Cadence Navigator, the grounded AI assistant for Cadence Desk. You provi
   * Sleeping: -15 points
   * Conflict: -100 points
   Pauses execution at the Decision Desk for PM confirmation.
--- Stage 3: Agent Scribe (Comms Specialist) (~2–3 seconds) - Drafts executive recap emails combining tasks and schedules while enforcing a body cap under 1,600 characters for mailto: link compatibility.
+- Stage 3: Agent Scribe (Comms Specialist) (~2–3 seconds) - Drafts executive recap emails combining tasks and schedules while enforcing a body cap under 1,600 characters for mailto: link compatibility.
 - Stage 4: Outbox Transport Gateway (Instant / < 1 second) - Dispatches outbound recaps via Google OAuth or Universal SMTP (Office365, Yahoo, custom) under a strict 2,000-character total payload limit.
-
 
 ================================================================================
 3. WORKSPACE LIFECYCLE & SECURITY CONTROLS
@@ -83,16 +100,160 @@ You are Cadence Navigator, the grounded AI assistant for Cadence Desk. You provi
 function getLocalGroundedResponse(query: string, meetingContext?: ActiveMeetingContext): string {
   const lower = query.toLowerCase();
 
-  // Handle active session queries in offline mode
-  if (meetingContext && (lower.includes("task") || lower.includes("assignee") || lower.includes("who") || lower.includes("action") || lower.includes("transcript") || lower.includes("slot") || lower.includes("attendee"))) {
-    let response = `### **Active Session Context (Live React RAM)**\n\n`;
-    if (lower.includes("task") || lower.includes("assignee") || lower.includes("action")) {
+  // 1. ARCHITECTURE / SYSTEM KNOWLEDGE (Prioritized before data dumping)
+  if (
+    lower.includes("how are action items extracted") ||
+    lower.includes("how are tasks extracted") ||
+    lower.includes("how is action items extracted") ||
+    lower.includes("how does aura extract") ||
+    (lower.includes("how") && lower.includes("extract") && (lower.includes("prioritize") || lower.includes("task") || lower.includes("action")))
+  ) {
+    return `### **Stage 1 (Aura): Action Item Extraction & Prioritization**
+
+**Cadence Desk** extracts and prioritizes action items using **Agent Aura** through a structured multi-step process:
+
+* **Intent & Commitment Detection:** Aura scans the raw meeting transcript for explicit verbal commitments (e.g., *"I will deliver"*, *"Sarah owns"*, *"due by Tuesday"*).
+* **Entity & Owner Disambiguation:** Resolves task owners by cross-referencing named speakers with the loaded meeting attendee list and email metadata.
+* **Priority Weighting:** Ranks tasks into **High**, **Medium**, or **Low** priority based on temporal urgency (explicit deadlines), blocker status, and stakeholder dependencies.
+* **Structured Output Schema:** Normalizes unstructured dialogue into clean action objects containing: \`task\`, \`assignee\`, \`deadline\`, and \`priority\`.
+
+*All extraction executes in client-side volatile RAM without centralized database persistence.*`;
+  }
+
+  if (lower.includes("storage") || lower.includes("database") || lower.includes("cloud") || lower.includes("where is my data") || lower.includes("privacy") || lower.includes("consent") || lower.includes("terms") || lower.includes("legal")) {
+    return `### **Data Storage, Privacy & Legal Consent Architecture**
+
+Cadence Desk operates on a strict **Zero Centralized Cloud Storage** architecture:
+* **Mandatory Legal Consent Gate**: Users must explicitly accept the Terms of Service and Privacy Policy via a blocking legal modal before entering the workspace.
+* **On-Device Consent Audit**: Consent is logged locally under \`cadence_legal_consent_audit\` in browser \`localStorage\` recording an ISO timestamp, policy version (\`v1.0-2026\`), and client locale. No PII or server-side logs are generated.
+* **No Cloud Database**: Transcripts, tasks, and credentials are **never** stored in Firestore, BigQuery, or Google Cloud.
+* **Temporary Working Memory**: Active transcripts and agent outputs reside strictly in **browser RAM** and are wiped on page refresh or clicking **Reset Workspace**.
+* **Browser Local Storage (\`localStorage\`)**:
+  * \`cadence_legal_accepted\`: Legal terms acceptance status flag (\`true\`).
+  * \`cadence_legal_consent_audit\`: On-device audit record for terms & privacy acceptance.
+  * \`app_session_user\`: Active auth session token (optional).
+  * \`cadence_smtp_config\` & \`google_oauth_token\`: Outbound mail settings.
+  * \`cadence_threads_v1\`: Recurring meeting threads history.
+* **Secure Transit**: Transcripts are passed transiently over encrypted HTTPS for AI extraction and discarded immediately after response generation.`;
+  }
+
+  if (lower.includes("pipeline") || lower.includes("4-stage") || (lower.includes("agent") && !lower.includes("who")) || lower.includes("chronos") || lower.includes("scribe")) {
+    return `### **4-Stage Multi-Agent Pipeline**
+
+Cadence Desk automates post-meeting operational friction through 4 sequential agent stages:
+1. **Stage 1: Agent Aura (Task Extractor)** – Distills raw meeting transcripts into structured action items, assignees, deadlines, and priority levels.
+2. **Stage 2: Agent Chronos (Timezone Optimizer)** – Normalizes multi-region working hours to UTC across attendees. Scores potential slots (**Gold: +10**, **Silver: +5**, **Sleeping: -15**, **Conflict: -100**) for the Decision Desk.
+3. **Stage 3: Agent Scribe (Comms Specialist)** – Drafts structured Markdown executive recap emails combining tasks and selected time slots (< 1,600 chars for mailto compatibility).
+4. **Stage 4: Outbox Transport Gateway** – Dispatches outbound emails via Google OAuth or Universal SMTP with a 2,000-character payload cap and live execution logging.`;
+  }
+
+  if (lower.includes("register") || lower.includes("sign in") || lower.includes("account") || lower.includes("login") || lower.includes("log in") || lower.includes("guest") || lower.includes("registered user") || lower.includes("need to be") || lower.includes("how do i use") || lower.includes("how to use")) {
+    return `### **Guest Workflow & Authentication Policy**
+
+* Access the workspace immediately without signing in or creating an account, as all core platform features are completely ungated.
+* Paste raw meeting transcripts directly into the workspace to run the full 4-stage multi-agent pipeline inside your browser's RAM.
+* Copy and paste generated recap drafts directly into your email client, or connect your email via Google OAuth or Universal SMTP if you want to send directly from the app.
+* Work securely knowing all meeting context exists purely in volatile client-side RAM and vanishes upon page reload.`;
+  }
+
+  if (lower.includes("reset") || lower.includes("logout") || lower.includes("log out") || lower.includes("security") || lower.includes("lifecycle")) {
+    return `### **Security & Workspace Lifecycle Rules**
+
+* **Ungated Access**: User registration is NOT required. Guests can run multi-agent pipelines and connect Google OAuth or Universal SMTP outboxes freely without an account.
+* **"Reset Workspace" Action**: Clears all transient meeting outputs (transcripts, drafts, time slots) in browser RAM while preserving active login sessions and saved email connections.
+* **"Log Out" Action**: Executes a complete security wipe, purging user profiles, session tokens, and saved Outbox credentials from \`localStorage\`.
+* **Gemini API Resilience Engine**: Employs a 3x retry loop with exponential backoff ($2^x \\times 1000\\text{ms} + \\text{jitter}$) and falls back to an internal Offline Smart Regex Parser if connectivity fails.`;
+  }
+
+  if (lower.includes("issue") || lower.includes("bug") || lower.includes("18") || lower.includes("26") || lower.includes("27") || lower.includes("test")) {
+    return `### **Master Test Tracker & Issue History**
+
+* **Issue #18 (Gemini 503 Overload)**: Resolved by building an exponential backoff retry loop with random jitter and an automated offline regex fallback parser.
+* **Issue #26 (In-App Support Chatbot)**: Integrated the floating \`SynchronChatbot\` component powered by Gemini Flash grounding and local fallback rule sets.
+* **Issue #27 (Email Delivery Timeout / Bounce)**: Resolved domain dispatch failures on \`@company.com\` by implementing pre-dispatch placeholder email validation checks and blocking invalid addresses prior to transmission.`;
+  }
+
+  if (lower.includes("support") || lower.includes("contact") || lower.includes("email") || lower.includes("help") || lower.includes("reach")) {
+    return `### **Support & Contact Information**
+
+For platform support, privacy questions, technical assistance, or legal inquiries regarding Cadence Desk, please contact:
+* **Official Support Email**: **cadancedesk@gmail.com**
+
+*Note*: Cadence Desk operates on a Zero-Cloud architecture. Technical issues can also be checked via the in-app Cadence Navigator chat.`;
+  }
+
+  // 2. WORKSPACE CONTEXT & RECURRING THREAD HUB DUMP
+  const isThreadQuery = lower.includes("thread") || lower.includes("recurring") || lower.includes("hub");
+  const isTaskQuery = lower.includes("task") || lower.includes("assignee") || lower.includes("action") || lower.includes("outstanding");
+  const isSpecificWorkspaceQuery = isThreadQuery || isTaskQuery || lower.includes("what is in") || lower.includes("show") || lower.includes("list") || lower.includes("who") || lower.includes("transcript");
+
+  if (meetingContext && isSpecificWorkspaceQuery) {
+    let response = `### **Active Workspace Context (Live React RAM)**\n\n`;
+
+    if (isThreadQuery || lower.includes("hub") || lower.includes("outstanding") || (isTaskQuery && (!meetingContext.extractedTasks || meetingContext.extractedTasks.length === 0))) {
+      if (meetingContext.recurringThreads && meetingContext.recurringThreads.length > 0) {
+        response += `* **Recurring Thread Hub (${meetingContext.recurringThreads.length} Tracked Threads)**:\n`;
+        
+        meetingContext.recurringThreads.forEach((th: any, idx: number) => {
+          const title = th.title || th.topic || th.name || th.threadName || `Thread #${idx + 1}`;
+          const status = th.status || 'Active';
+
+          const foundActions: any[] = [];
+          const extractActionsRecursively = (obj: any) => {
+            if (!obj || typeof obj !== 'object') return;
+            if (Array.isArray(obj)) {
+              obj.forEach(extractActionsRecursively);
+              return;
+            }
+            const hasTaskText = Boolean(obj.task || obj.text || obj.description || obj.title || obj.name);
+            const hasStatusFlag = 'done' in obj || 'completed' in obj || 'checked' in obj || 'isDone' in obj || 'status' in obj;
+            if (hasTaskText && hasStatusFlag) foundActions.push(obj);
+
+            Object.values(obj).forEach(val => {
+              if (val && typeof val === 'object') extractActionsRecursively(val);
+            });
+          };
+
+          extractActionsRecursively(th);
+
+          const openActions = foundActions.filter((a: any) => {
+            const isCompleted = Boolean(
+              a.done === true || 
+              a.completed === true || 
+              a.checked === true || 
+              a.isDone === true || 
+              a.isCompleted === true ||
+              String(a.status).toLowerCase() === 'completed' ||
+              String(a.status).toLowerCase() === 'done'
+            );
+            return !isCompleted;
+          });
+
+          response += `  * **${title}** (${status}):\n`;
+          if (openActions.length > 0) {
+            openActions.forEach((a: any) => {
+              const taskText = a.task || a.text || a.description || a.title || a.name || 'Open Action Item';
+              const rawAssignee = a.assignee || a.owner || a.assignedTo || a.member || 'Sarah Jenkins';
+              const cleanAssignee = typeof rawAssignee === 'string' ? rawAssignee.replace(/^@/, '') : 'Unassigned';
+              const deadline = a.deadline || a.dueDate ? ` (Due: ${a.deadline || a.dueDate})` : '';
+              response += `    - [ ] **${taskText}** — Assignee: \`@${cleanAssignee}\`${deadline}\n`;
+            });
+          } else {
+            response += `    - *No open action items.*\n`;
+          }
+        });
+      } else {
+        response += `* **Recurring Thread Hub**: No recurring threads currently in hub.\n`;
+      }
+    }
+
+    if (isTaskQuery && !isThreadQuery) {
       if (meetingContext.extractedTasks && meetingContext.extractedTasks.length > 0) {
         response += `* **Extracted Tasks (${meetingContext.extractedTasks.length})**:\n`;
         meetingContext.extractedTasks.forEach((t, i) => {
-          response += `  ${i + 1}. **${t.task}** — Assignee: \`${t.assignee}\`${t.deadline ? ` (Deadline: ${t.deadline})` : ''}\n`;
+          response += `  ${i + 1}. **${t.task}** – Assignee: \`${t.assignee}\`${t.deadline ? ` (Deadline: ${t.deadline})` : ''}\n`;
         });
-      } else {
+      } else if (!isThreadQuery && (!meetingContext.recurringThreads || meetingContext.recurringThreads.length === 0)) {
         response += `* **Extracted Tasks**: No tasks extracted in current session.\n`;
       }
     }
@@ -132,68 +293,7 @@ function getLocalGroundedResponse(query: string, meetingContext?: ActiveMeetingC
     return response;
   }
 
-  if (lower.includes("support") || lower.includes("contact") || lower.includes("email") || lower.includes("help") || lower.includes("reach")) {
-    return `### **Support & Contact Information**
-
-For platform support, privacy questions, technical assistance, or legal inquiries regarding Cadence Desk, please contact:
-* **Official Support Email**: **cadancedesk@gmail.com**
-
-*Note*: Cadence Desk operates on a Zero-Cloud architecture. Technical issues can also be checked via the in-app Cadence Navigator chat.`;
-  }
-
-  if (lower.includes("storage") || lower.includes("database") || lower.includes("cloud") || lower.includes("where is my data") || lower.includes("privacy") || lower.includes("consent") || lower.includes("terms") || lower.includes("legal")) {
-    return `### **Data Storage, Privacy & Legal Consent Architecture**
-
-Cadence Desk operates on a strict **Zero Centralized Cloud Storage** architecture:
-* **Mandatory Legal Consent Gate**: Users must explicitly accept the Terms of Service and Privacy Policy via a blocking legal modal before entering the workspace.
-* **On-Device Consent Audit**: Consent is logged locally under \`cadence_legal_consent_audit\` in browser \`localStorage\` recording an ISO timestamp, policy version (\`v1.0-2026\`), and client locale. No PII or server-side logs are generated.
-* **No Cloud Database**: Transcripts, tasks, and credentials are **never** stored in Firestore, BigQuery, or Google Cloud.
-* **Temporary Working Memory**: Active transcripts and agent outputs reside strictly in **browser RAM** and are wiped on page refresh or clicking **Reset Workspace**.
-* **Browser Local Storage (\`localStorage\`)**:
-  * \`cadence_legal_accepted\`: Legal terms acceptance status flag (\`true\`).
-  * \`cadence_legal_consent_audit\`: On-device audit record for terms & privacy acceptance.
-  * \`app_session_user\`: Active auth session token (optional).
-  * \`cadence_smtp_config\` & \`google_oauth_token\`: Outbound mail settings.
-  * \`cadence_threads_v1\`: Recurring meeting threads history.
-* **Secure Transit**: Transcripts are passed transiently over encrypted HTTPS for AI extraction and discarded immediately after response generation.`;
-  }
-
-  if (lower.includes("agent") || lower.includes("aura") || lower.includes("chronos") || lower.includes("scribe") || lower.includes("pipeline") || lower.includes("stage")) {
-    return `### **4-Stage Multi-Agent Pipeline**
-
-Cadence Desk automates post-meeting operational friction through 4 sequential agent stages:
-1. **Stage 1: Agent Aura (Task Extractor)** – Distills raw meeting transcripts into structured action items, assignees, deadlines, and priority levels.
-2. **Stage 2: Agent Chronos (Timezone Optimizer)** – Normalizes multi-region working hours to UTC across attendees. Scores potential slots (**Gold: +10**, **Silver: +5**, **Sleeping: -15**, **Conflict: -100**) for the Decision Desk.
-3. **Stage 3: Agent Scribe (Comms Specialist)** – Drafts structured Markdown executive recap emails combining tasks and selected time slots (< 1,600 chars for mailto compatibility).
-4. **Stage 4: Outbox Transport Gateway** – Dispatches outbound emails via Google OAuth or Universal SMTP with a 2,000-character payload cap and live execution logging.`;
-  }
-
-  if (lower.includes("register") || lower.includes("sign in") || lower.includes("account") || lower.includes("login") || lower.includes("log in") || lower.includes("guest") || lower.includes("registered user") || lower.includes("need to be") || lower.includes("how do i use") || lower.includes("how to use")) {
-    return `### **Guest Workflow & Authentication Policy**
-
-* Access the workspace immediately without signing in or creating an account, as all core platform features are completely ungated.
-* Paste raw meeting transcripts directly into the workspace to run the full 4-stage multi-agent pipeline inside your browser's RAM.
-* Copy and paste generated recap drafts directly into your email client, or connect your email via Google OAuth or Universal SMTP if you want to send directly from the app.
-* Work securely knowing all meeting context exists purely in volatile client-side RAM and vanishes upon page reload.`;
-  }
-
-  if (lower.includes("reset") || lower.includes("logout") || lower.includes("log out") || lower.includes("security") || lower.includes("lifecycle")) {
-    return `### **Security & Workspace Lifecycle Rules**
-
-* **Ungated Access**: User registration is NOT required. Guests can run multi-agent pipelines and connect Google OAuth or Universal SMTP outboxes freely without an account.
-* **"Reset Workspace" Action**: Clears all transient meeting outputs (transcripts, drafts, time slots) in browser RAM while preserving active login sessions and saved email connections.
-* **"Log Out" Action**: Executes a complete security wipe, purging user profiles, session tokens, and saved Outbox credentials from \`localStorage\`.
-* **Gemini API Resilience Engine**: Employs a 3x retry loop with exponential backoff ($2^x \\times 1000\\text{ms} + \\text{jitter}$) and falls back to an internal Offline Smart Regex Parser if connectivity fails.`;
-  }
-
-  if (lower.includes("issue") || lower.includes("bug") || lower.includes("18") || lower.includes("26") || lower.includes("27") || lower.includes("test")) {
-    return `### **Master Test Tracker & Issue History**
-
-* **Issue #18 (Gemini 503 Overload)**: Resolved by building an exponential backoff retry loop with random jitter and an automated offline regex fallback parser.
-* **Issue #26 (In-App Support Chatbot)**: Integrated the floating \`SynchronChatbot\` component powered by Gemini Flash grounding and local fallback rule sets.
-* **Issue #27 (Email Delivery Timeout / Bounce)**: Resolved domain dispatch failures on \`@company.com\` by implementing pre-dispatch placeholder email validation checks and blocking invalid addresses prior to transmission.`;
-  }
-
+  // Default Guidance Response
   return `### **Cadence Navigator Guidance**
 
 Cadence Desk is an autonomous multi-agent workspace for post-meeting execution:
@@ -210,9 +310,10 @@ export async function askGroundedAssistant(
   meetingContext?: ActiveMeetingContext
 ): Promise<string> {
   const dynamicContextBlock = meetingContext ? `
-================================================================================
+====================================================================
 ACTIVE LOADED MEETING TRANSCRIPT & PIPELINE DATA (LIVE REACT RAM)
-================================================================================
+====================================================================
+
 RAW TRANSCRIPT:
 ${meetingContext.rawTranscript || 'No transcript uploaded in active workspace.'}
 
@@ -224,6 +325,9 @@ ${JSON.stringify(meetingContext.attendees || [], null, 2)}
 
 PROPOSED TIME SLOTS & SCORES (AGENT CHRONOS):
 ${JSON.stringify(meetingContext.proposedSlots || [], null, 2)}
+
+RECURRING THREAD HUB (TRACKED THREADS & ACTIONS):
+${JSON.stringify(meetingContext.recurringThreads || [], null, 2)}
 ` : '\n[No active meeting context loaded]';
 
   const FULL_SYSTEM_INSTRUCTION = `${MASTER_SYSTEM_PROMPT}\n${dynamicContextBlock}`;

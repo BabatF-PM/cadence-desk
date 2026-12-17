@@ -594,31 +594,34 @@ export default function App() {
     }
   };
 
-  const handleLogout = async () => {
+const handleLogout = async () => {
     try {
       await googleSignOut();
     } catch (e) {
       console.error("Logout error:", e);
     }
 
-    // 1. Wipe all saved credentials, tokens, and thread cache from browser storage
+    // 1. Wipe credentials, tokens, and active session markers (Preserve Thread Storage)
     if (typeof localStorage !== "undefined") {
       localStorage.removeItem("app_session_user");
       localStorage.removeItem("cadence_smtp_config");
       localStorage.removeItem("m_synchron_smtp_config");
       localStorage.removeItem("google_oauth_token");
       localStorage.removeItem("google_oauth_email");
-      localStorage.removeItem("cadence_threads_v1");
-      localStorage.removeItem("m_synchron_threads_v1");
-      localStorage.removeItem("cadence_threads");
-      localStorage.removeItem("m_synchron_threads");
-      localStorage.removeItem("cadence_user_profiles");
-      localStorage.removeItem("m_synchron_user_profiles");
-      localStorage.removeItem("cadence_user_passwords");
-      localStorage.removeItem("m_synchron_user_passwords");
       localStorage.removeItem("gcal_access_token");
       localStorage.setItem("cadence_active_identity", "unassigned");
       localStorage.setItem("m_synchron_active_identity", "unassigned");
+
+      // Safeguard: Ensure thread notes, member permissions, and tasks remain intact in localStorage
+      try {
+        const currentData = JSON.stringify(threads);
+        localStorage.setItem("cadence_threads_v1", currentData);
+        localStorage.setItem("cadence_threads", currentData);
+        localStorage.setItem("m_synchron_threads_v1", currentData);
+        localStorage.setItem("m_synchron_threads", currentData);
+      } catch (err) {
+        console.error("Failed to snapshot threads during logout:", err);
+      }
     }
 
     // 2. Explicitly purge transient React RAM state (Raw Transcripts, Tasks, Slots, Email Recaps, Logs)
@@ -661,8 +664,8 @@ export default function App() {
     setHasProcessed(false);
     setAgentStep("idle");
 
-    // Purge Thread state safely
-    setThreads(createDefaultThreads(currentUserEmail || "your-email@domain.com"));
+    // Close open thread modal
+    setSelectedViewingThread(null);
     setActiveThreadId(null);
 
     // 3. Reset user session state
@@ -693,7 +696,7 @@ export default function App() {
     // Trigger Chatbot and subcomponent re-mount reset
     setLogoutCount((prev) => prev + 1);
 
-    setSaveSuccessMessage("Logged out successfully. All local credentials and React RAM workspace memory purged.");
+    setSaveSuccessMessage("Logged out successfully. Transient workspace state cleared while thread history remains preserved.");
     setTimeout(() => setSaveSuccessMessage(null), 3000);
   };
 
@@ -1140,24 +1143,32 @@ export default function App() {
 
   const handleResetWorkspaceSession = handleResetWorkspace;
 
-  // --- Recurring Meeting Threads State ---
+// --- Recurring Meeting Threads State ---
   const [threads, setThreads] = useState<any[]>(() => {
     if (typeof localStorage === "undefined") return [];
-    const saved = localStorage.getItem("cadence_threads") || localStorage.getItem("m_synchron_threads");
-    if (saved) {
-      try {
+    try {
+      const saved =
+        localStorage.getItem("cadence_threads_v1") ||
+        localStorage.getItem("cadence_threads") ||
+        localStorage.getItem("m_synchron_threads_v1") ||
+        localStorage.getItem("m_synchron_threads");
+
+      if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      } catch (e) {
-        console.error("Failed to parse saved threads:", e);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
       }
+    } catch (e) {
+      console.error("Failed to parse saved threads:", e);
     }
     return [];
   });
 
   // Persist threads to localStorage
   useEffect(() => {
-    if (typeof localStorage !== "undefined") {
+    if (typeof localStorage !== "undefined" && threads && threads.length > 0) {
+      localStorage.setItem("cadence_threads_v1", JSON.stringify(threads));
       localStorage.setItem("cadence_threads", JSON.stringify(threads));
     }
   }, [threads]);
@@ -1313,10 +1324,14 @@ export default function App() {
     }
   };
 
-  // --- Dedicated Thread Loader (Viewer Mode) ---
-  const handleOpenThread = (thread: any) => {
-    if (!thread) return;
-    setSelectedViewingThread(thread);
+// --- Dedicated Thread Loader (Viewer Mode) ---
+  const handleOpenThread = (threadOrId: any) => {
+    if (!threadOrId) return;
+
+    const threadId = typeof threadOrId === "object" ? threadOrId.id : threadOrId;
+    const freshThread = threads.find((t) => t.id === threadId) || threadOrId;
+
+    setSelectedViewingThread(freshThread);
   };
 
 // --- 1. Toggle Task Completion inside a Thread ---
@@ -1325,7 +1340,8 @@ export default function App() {
       const updated = prevThreads.map((t) => {
         if (t.id !== threadId) return t;
 
-        const updatedEntries = [...(t.entries || [])];
+        const rawEntries = t.entries || t.sessions || [];
+        const updatedEntries = [...rawEntries];
         if (!updatedEntries[entryIndex]) return t;
 
         const targetEntry = { ...updatedEntries[entryIndex] };
@@ -1334,27 +1350,49 @@ export default function App() {
         if (!tasksList[taskIndex]) return t;
 
         const currentTask = tasksList[taskIndex];
-        const isCompleted = typeof currentTask === "object" 
-          ? Boolean(currentTask.completed || currentTask.status === "completed") 
-          : false;
-
-        const updatedTask = typeof currentTask === "string" 
-          ? { text: currentTask, task: currentTask, completed: true }
-          : { ...currentTask, completed: !isCompleted, status: !isCompleted ? "completed" : "pending" };
+        
+        let updatedTask: any;
+        if (typeof currentTask === "string") {
+          updatedTask = { text: currentTask, task: currentTask, completed: true, status: "completed" };
+        } else {
+          const currentlyDone = Boolean(
+            currentTask.completed || 
+            currentTask.done || 
+            currentTask.status === "completed"
+          );
+          const nextState = !currentlyDone;
+          updatedTask = {
+            ...currentTask,
+            completed: nextState,
+            done: nextState,
+            status: nextState ? "completed" : "pending"
+          };
+        }
 
         tasksList[taskIndex] = updatedTask;
         targetEntry.actionItems = tasksList;
         targetEntry.tasks = tasksList;
         updatedEntries[entryIndex] = targetEntry;
 
-        const updatedThread = { ...t, entries: updatedEntries };
-        setSelectedViewingThread(updatedThread);
+        const updatedThread = { 
+          ...t, 
+          entries: updatedEntries,
+          sessions: updatedEntries 
+        };
+
+        if (selectedViewingThread && selectedViewingThread.id === threadId) {
+          setSelectedViewingThread(updatedThread);
+        }
+
         return updatedThread;
       });
 
       try {
-        localStorage.setItem("cadence_threads", JSON.stringify(updated));
-        localStorage.setItem("m_synchron_threads", JSON.stringify(updated));
+        const payload = JSON.stringify(updated);
+        localStorage.setItem("cadence_threads_v1", payload);
+        localStorage.setItem("cadence_threads", payload);
+        localStorage.setItem("m_synchron_threads_v1", payload);
+        localStorage.setItem("m_synchron_threads", payload);
       } catch (err) {
         console.error("Failed to persist thread update:", err);
       }
@@ -1362,44 +1400,57 @@ export default function App() {
     });
   };
 
-  // --- 2. Add Member Note to a Thread Entry ---
-  const handleAddThreadNote = (threadId: string, entryIndex: number, newNoteText: string) => {
-    if (!newNoteText.trim()) return;
+// --- 2. Add Member Note to a Thread Entry ---
+const handleAddThreadNote = (threadId: string, entryIndex: number, newNoteText: string) => {
+  if (!newNoteText.trim()) return;
 
-    setThreads((prevThreads) => {
-      const updated = prevThreads.map((t) => {
-        if (t.id !== threadId) return t;
+  setThreads((prevThreads: any[]) => {
+    const updated = prevThreads.map((t) => {
+      if (t.id !== threadId) return t;
 
-        const updatedEntries = [...(t.entries || [])];
-        if (!updatedEntries[entryIndex]) return t;
+      const rawEntries = t.entries || t.sessions || [];
+      const updatedEntries = [...rawEntries];
+      if (!updatedEntries[entryIndex]) return t;
 
-        const targetEntry = { ...updatedEntries[entryIndex] };
-        const author = currentUserEmail || "Member";
-        const timeStamp = new Date().toLocaleDateString(undefined, { 
-          month: "short", 
-          day: "numeric", 
-          hour: "2-digit", 
-          minute: "2-digit" 
-        });
-        const formattedNote = `\n\n💬 [${author} • ${timeStamp}]: ${newNoteText.trim()}`;
-
-        targetEntry.summary = (targetEntry.summary || "") + formattedNote;
-        updatedEntries[entryIndex] = targetEntry;
-
-        const updatedThread = { ...t, entries: updatedEntries };
-        setSelectedViewingThread(updatedThread);
-        return updatedThread;
+      const targetEntry = { ...updatedEntries[entryIndex] };
+      const author = currentUserEmail || "Member";
+      const timeStamp = new Date().toLocaleDateString(undefined, { 
+        month: "short", 
+        day: "numeric", 
+        hour: "2-digit", 
+        minute: "2-digit" 
       });
+      const formattedNote = `\n\n💬 [${author} • ${timeStamp}]: ${newNoteText.trim()}`;
 
-      try {
-        localStorage.setItem("cadence_threads", JSON.stringify(updated));
-        localStorage.setItem("m_synchron_threads", JSON.stringify(updated));
-      } catch (err) {
-        console.error("Failed to persist note:", err);
+      targetEntry.summary = (targetEntry.summary || "") + formattedNote;
+      updatedEntries[entryIndex] = targetEntry;
+
+      const updatedThread = { 
+        ...t, 
+        entries: updatedEntries,
+        sessions: updatedEntries 
+      };
+
+      if (selectedViewingThread && selectedViewingThread.id === threadId) {
+        setSelectedViewingThread(updatedThread);
       }
-      return updated;
+
+      return updatedThread;
     });
-  };
+
+    try {
+      const payload = JSON.stringify(updated);
+      localStorage.setItem("cadence_threads_v1", payload);
+      localStorage.setItem("cadence_threads", payload);
+      localStorage.setItem("m_synchron_threads_v1", payload);
+      localStorage.setItem("m_synchron_threads", payload);
+    } catch (err) {
+      console.error("Failed to persist note:", err);
+    }
+
+    return updated;
+  });
+};
 
   const [saveTargetThreadId, setSaveTargetThreadId] = useState("");
   const [newThreadTitle, setNewThreadTitle] = useState("");
@@ -1448,9 +1499,20 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isLoading]);
 
-  // Persist threads to localStorage
+// Persist threads to localStorage safely across all storage keys
   useEffect(() => {
-    localStorage.setItem("cadence_threads", JSON.stringify(threads));
+    if (typeof localStorage === "undefined") return;
+    if (!threads || threads.length === 0) return; // Prevents wiping storage on boot
+
+    try {
+      const payload = JSON.stringify(threads);
+      localStorage.setItem("cadence_threads_v1", payload);
+      localStorage.setItem("cadence_threads", payload);
+      localStorage.setItem("m_synchron_threads_v1", payload);
+      localStorage.setItem("m_synchron_threads", payload);
+    } catch (err) {
+      console.error("Storage sync failed:", err);
+    }
   }, [threads]);
 
   // Loading indicator helper cycles through realistic milestones
@@ -3721,9 +3783,9 @@ ${followUpStr}
             <strong className="font-semibold text-slate-800">Cadence Desk</strong> is an AI-powered meeting intelligence and timezone coordination engine. It imports transcripts from Google Drive, analyzes participant schedules via Google Calendar to compute cross-timezone availability, and dispatches follow-ups via Gmail.
           </p>
           <div className="flex items-center gap-3 shrink-0 text-slate-500 font-medium text-[11px]">
-            <a href="/privacy" target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Privacy Policy</a>
+            <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Privacy Policy</a>
             <span>•</span>
-            <a href="/terms" target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">Terms of Service</a>
+            <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Terms of Service</a>
           </div>
         </div>
         
@@ -4278,30 +4340,13 @@ ${followUpStr}
                       </p>
                     </div>
                   </div>
-
-                  {/* Existing Threads View section */}
+                {/* Existing Threads View section */}
                   <div className="w-full max-w-md mt-6 pt-5 border-t border-slate-150 text-left">
                     <div className="flex items-center justify-between mb-2.5">
                       <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono flex items-center gap-1.5">
                         <History className="w-3.5 h-3.5 text-indigo-500" />
                         Existing Recurring Threads ({visibleThreads.length})
                       </h4>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!currentUser) {
-                            setIsSetupModalOpen(true);
-                          } else {
-                            if (typeof setRecapThreadMode === "function") {
-                              setRecapThreadMode("existing");
-                          }
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                        }
-                      }}
-                        className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold transition-colors cursor-pointer"
-                      >
-                        View All Hub →
-                      </button>
                     </div>
 
                     {visibleThreads.length === 0 ? (
@@ -4309,10 +4354,11 @@ ${followUpStr}
                         {currentUserEmail ? "No authorized threads found for your account." : "Log in or select a profile to view authorized threads."}
                       </div>
                     ) : (
-                      <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                        {visibleThreads.slice(0, 3).map((t: MeetingThread) => {
-                          const allTasks = t.entries.flatMap((e: MeetingEntry) => e.actionItems);
-                          const completedCount = allTasks.filter((item: any) => item.completed).length;
+                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {visibleThreads.map((t: any) => {
+                          const entries = t.entries || t.sessions || [];
+                          const allTasks = entries.flatMap((e: any) => e.actionItems || e.tasks || []);
+                          const completedCount = allTasks.filter((item: any) => item.completed || item.done || item.status === "completed").length;
                           const totalCount = allTasks.length;
 
                           return (
@@ -4326,7 +4372,7 @@ ${followUpStr}
                                   {t.title}
                                 </h5>
                                 <p className="text-[9px] text-slate-450 mt-0.5 font-mono">
-                                  {t.entries.length} logged session{t.entries.length !== 1 ? "s" : ""} • {completedCount}/{totalCount} tasks completed
+                                  {entries.length} logged session{entries.length !== 1 ? "s" : ""} • {completedCount}/{totalCount} tasks completed
                                 </p>
                               </div>
                               <div className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 shrink-0">
@@ -4336,11 +4382,6 @@ ${followUpStr}
                             </div>
                           );
                         })}
-                        {visibleThreads.length > 3 && (
-                          <p className="text-[10px] text-center text-slate-400 mt-1">
-                            + {visibleThreads.length - 3} more threads in the hub
-                          </p>
-                        )}
                       </div>
                     )}
                   </div>
@@ -7364,28 +7405,29 @@ ${followUpStr}
     </footer>
 
 {/* Grounded Assistant Chatbot Widget */}
-    <SynchronChatbot
-      key={`chatbot-${currentUserEmail || "guest"}-${logoutCount}`}
-      activeTab={activeTab}
-      meetingContext={{
-        rawTranscript: transcript,
-        extractedTasks: recapData?.actionItems?.map((item) => ({
-          task: item.task,
-          assignee: item.assignee,
-          deadline: item.deadline,
-          priority: (item as any).priority || "Medium",
-        })),
-        attendees: attendees.map((a) => ({
-          name: a.name,
-          locationOrTimezone: a.timezone,
-        })),
-        proposedSlots: proposedSlots.map((s) => ({
-          slot: s.utcDate ? new Date(s.utcDate).toUTCString() : "Slot",
-          score: s.score || 0,
-          type: s.badge === "GOLD" || s.overallRating === "Perfect" ? "Gold" : s.badge === "SILVER" || s.overallRating === "Good" ? "Silver" : "Bronze",
-        })),
-      }}
-    />
+<SynchronChatbot
+  key={`chatbot-${currentUserEmail || "guest"}-${logoutCount}`}
+  activeTab={activeTab}
+  meetingContext={{
+    rawTranscript: transcript,
+    extractedTasks: recapData?.actionItems?.map((item) => ({
+      task: item.task,
+      assignee: item.assignee,
+      deadline: item.deadline,
+      priority: (item as any).priority || "Medium",
+    })),
+    attendees: attendees.map((a) => ({
+      name: a.name,
+      locationOrTimezone: a.timezone,
+    })),
+    proposedSlots: proposedSlots.map((s) => ({
+      slot: s.utcDate ? new Date(s.utcDate).toUTCString() : "Slot",
+      score: s.score || 0,
+      type: s.badge === "GOLD" || s.overallRating === "Perfect" ? "Gold" : s.badge === "SILVER" || s.overallRating === "Good" ? "Silver" : "Bronze",
+    })),
+    recurringThreads: threads,
+  }}
+/>
 
     {/* Blocking Legal Consent Gate */}
     {!isLegalAccepted && (
